@@ -203,6 +203,9 @@ jobs:
         sed -i -e 's/^(cat fa-toolchain/# (cat fa-toolchain/g' install.sh
         sed -i -e 's/^(tar xf fa-toolchain/# (tar xf fa-toolchain/g' install.sh
         sudo -E bash ./install.sh
+        # BTF generation (CONFIG_DEBUG_INFO_BTF) needs pahole (dwarves)
+        sudo apt-get install -y dwarves
+        pahole --version
         git config --global user.name 'GitHub Actions'
         git config --global user.email 'noreply@github.com'
         git config --global color.ui false
@@ -309,7 +312,7 @@ jobs:
       run: |
         cd project
         ## If you need to modify the kernel configuration, please edit the script below
-        # source ../scripts/custome_kernel_config.sh
+        source ../scripts/custome_kernel_config.sh
 
         ./build.sh uboot
         ./build.sh kernel
@@ -320,6 +323,39 @@ jobs:
         #     ../scripts/3rd/add_r8125.sh
         #     ;;
         # esac
+
+    - name: Verify dae kernel support
+      run: |
+        cd project
+        cfg=kernel/.config
+        missing=0
+
+        for opt in \
+          CONFIG_BPF=y \
+          CONFIG_BPF_SYSCALL=y \
+          CONFIG_BPF_JIT=y \
+          CONFIG_CGROUPS=y \
+          CONFIG_KPROBES=y \
+          CONFIG_NET_INGRESS=y \
+          CONFIG_NET_EGRESS=y \
+          CONFIG_NET_CLS_ACT=y \
+          CONFIG_BPF_STREAM_PARSER=y \
+          CONFIG_DEBUG_INFO=y \
+          CONFIG_DEBUG_INFO_BTF=y \
+          CONFIG_KPROBE_EVENTS=y \
+          CONFIG_BPF_EVENTS=y; do
+          grep -qx "${opt}" "${cfg}" || { echo "missing kernel option: ${opt}"; missing=1; }
+        done
+
+        grep -qx "# CONFIG_DEBUG_INFO_REDUCED is not set" "${cfg}" \
+          || { echo "kernel option should be disabled: CONFIG_DEBUG_INFO_REDUCED"; missing=1; }
+
+        for opt in CONFIG_NET_SCH_INGRESS CONFIG_NET_CLS_BPF; do
+          grep -qE "^${opt}=[ym]$" "${cfg}" \
+            || { echo "missing kernel option: ${opt}"; missing=1; }
+        done
+
+        [ "${missing}" -eq 0 ]
 
     - name: Build sd image
       id: build_sd_image
